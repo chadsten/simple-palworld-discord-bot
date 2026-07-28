@@ -36,8 +36,7 @@ export const command = {
         { name: 'Players', value: `${summary.averagePlayers} avg · ${summary.maxPlayers} peak`, inline: true },
         { name: 'Samples', value: `${summary.count} over ${formatUptime(summary.spanSeconds)} of uptime`, inline: false }
       )
-      .setColor('#00ff00')
-      .setFooter({ text: 'FPS dropping as players join is normal load. FPS dropping at a flat player count is the memory-leak signature.' });
+      .setColor('#00ff00');
 
     // Only rendered once the two one-hour windows are actually distinct; the
     // summary returns them as null until then rather than inviting a false read.

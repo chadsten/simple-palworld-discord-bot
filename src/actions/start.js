@@ -9,7 +9,7 @@ import { withLockResult, startAndReport, announceAction } from './shared.js';
  * @param {{ actor?: string, originChannelId?: string, onProgress?: (message: string) => (void|Promise<void>) }} [options]
  *   actor is used only for the announcement; originChannelId is the channel the
  *   command was run in, which suppresses the announcement per shouldAnnounce
- * @returns {Promise<{success: boolean, message: string, embedTitle?: string}>}
+ * @returns {Promise<{success: boolean, message: string, embedTitle?: string, showFps?: boolean}>}
  */
 export async function doStart({ actor, originChannelId, onProgress } = {}) {
   return withLockResult(async () => {
@@ -25,7 +25,7 @@ export async function doStart({ actor, originChannelId, onProgress } = {}) {
       // Announce the successful, explicitly-requested start
       await announceAction(actor, 'started', originChannelId);
 
-      return { success: true, message, embedTitle: 'Server Started' };
+      return { success: true, message, embedTitle: 'Server Started', showFps: false };
     } catch (e) {
       // Provide specific error feedback to help with troubleshooting
       const sanitizedMessage = sanitizeErrorMessage(e);

@@ -20,7 +20,7 @@ import { gracefulShutdown, doKill } from './stop.js';
  * @param {(stopResult: object) => Promise<void>} options.announceSuccess - Posts the success announcement
  * @param {() => Promise<void>} [options.announceFailure] - Posts the "stopped but could not start" announcement
  * @param {(message: string) => (void|Promise<void>)} [options.onProgress] - Progress sink
- * @returns {Promise<{success: boolean, message: string, embedTitle?: string}>}
+ * @returns {Promise<{success: boolean, message: string, embedTitle?: string, showFps?: boolean}>}
  * @private
  */
 async function runRestartPipeline({
@@ -44,7 +44,9 @@ async function runRestartPipeline({
 
     await announceSuccess(stopResult);
 
-    return embedTitle ? { success: true, message, embedTitle } : { success: true, message };
+    // This branch always reports a server that came up seconds ago, so the embed
+    // suppresses its FPS field unconditionally - see createServerStatusEmbed.
+    return embedTitle ? { success: true, message, embedTitle, showFps: false } : { success: true, message };
   } catch (e) {
     // The server is already down at this point, so name the start failure exactly
     if (announceFailure) await announceFailure();
@@ -61,7 +63,7 @@ async function runRestartPipeline({
  * @param {{ actor?: string, originChannelId?: string, onProgress?: (message: string) => (void|Promise<void>) }} [options]
  *   actor is used only for the announcement; originChannelId is the channel the
  *   command was run in, which suppresses the announcement per shouldAnnounce
- * @returns {Promise<{success: boolean, message: string, embedTitle?: string}>}
+ * @returns {Promise<{success: boolean, message: string, embedTitle?: string, showFps?: boolean}>}
  */
 export async function doBounce({ actor, originChannelId, onProgress } = {}) {
   return withLockResult(() => runRestartPipeline({

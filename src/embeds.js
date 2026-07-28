@@ -53,20 +53,26 @@ export function formatPlayerList(players) {
  * Creates a server status embed with current server information
  * @param {string} title - Title for the embed (e.g., "Server Status", "Server Started")
  * @param {string} color - Hex color for the embed (optional, defaults to '#00ff00' for green)
+ * @param {{showFps?: boolean}} [options] - showFps false drops the FPS field entirely, for embeds
+ *   reporting a server that has only just been started
  * @returns {Promise<EmbedBuilder>} Server status embed
  */
-export async function createServerStatusEmbed(title, color = '#00ff00') {
+export async function createServerStatusEmbed(title, color = '#00ff00', { showFps = true } = {}) {
   const [info, metrics, players] = await Promise.all([getInfo(), getMetrics(), getPlayers()]);
 
   // The count lives in the "Online" field name rather than its own field, so the
   // roster is always rendered - including at 0 players, where the empty list is
   // itself the answer. serverfps is the only frame-rate figure shown: serverframetime
-  // is just 1000/serverfps, the same signal in different units.
+  // is just 1000/serverfps, the same signal in different units. It is omitted rather
+  // than shown as unknown on a just-started server: the server reports ~8 fps while it
+  // is still coming up, which reads as a broken server instead of a warming-up one.
   return new EmbedBuilder()
     .setTitle(`${info.servername || 'Palworld'} ${title}`)
     .addFields(
       { name: 'State', value: '**UP**', inline: true },
-      { name: 'FPS', value: Number.isFinite(metrics.serverfps) ? `${metrics.serverfps}` : 'Unknown', inline: true },
+      ...(showFps
+        ? [{ name: 'FPS', value: Number.isFinite(metrics.serverfps) ? `${metrics.serverfps}` : 'Unknown', inline: true }]
+        : []),
       { name: 'Version', value: `${info.version || 'Unknown'}`, inline: true },
       { name: 'Uptime', value: `${formatUptime(metrics.uptime || 0)}`, inline: true },
       {
@@ -83,7 +89,8 @@ export async function createServerStatusEmbed(title, color = '#00ff00') {
  * embedTitle it attaches a status embed (falling back to a plain message if the
  * API isn't ready yet to build one); otherwise it edits in the plain message.
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
- * @param {{success: boolean, message: string, embedTitle?: string}} result - Action result
+ * @param {{success: boolean, message: string, embedTitle?: string, showFps?: boolean}} result - Action
+ *   result; showFps is opt-out, so only an explicit false hides the FPS field
  * @param {string} embedFallbackMessage - Message to show if the embed can't be built
  * @returns {Promise<*>} The editReply result
  */
@@ -91,7 +98,7 @@ export async function replyWithResult(interaction, result, embedFallbackMessage)
   if (result.success && result.embedTitle) {
     // Check if API is responding and show status if available
     try {
-      const embed = await createServerStatusEmbed(result.embedTitle);
+      const embed = await createServerStatusEmbed(result.embedTitle, undefined, { showFps: result.showFps !== false });
       return safeEdit(interaction, { content: result.message, embeds: [embed] });
     } catch {
       // API not responding yet, fall back to simple message
