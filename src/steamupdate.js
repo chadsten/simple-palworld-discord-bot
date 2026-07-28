@@ -108,7 +108,7 @@ export async function runSteamUpdate({ onProgress } = {}) {
     return { ok: false, updated: false, reason: 'STEAMCMD_PATH is not configured.' };
   }
 
-  let steamcmdIsFile = false;
+  let steamcmdIsFile;
   try {
     steamcmdIsFile = fs.existsSync(steamcmdPath) && fs.statSync(steamcmdPath).isFile();
   } catch {

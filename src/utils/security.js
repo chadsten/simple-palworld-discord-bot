@@ -175,6 +175,7 @@ export function validateCommandArgument(arg) {
   // A legitimate Palworld server argument never contains a literal double quote.
   const dangerousPatterns = [
     /[;&|`$()"]/,         // Shell metacharacters and the quote that breaks cmd quoting
+    // eslint-disable-next-line no-control-regex -- matching control characters is exactly what this validator exists to do
     /[\x00-\x1f]/,        // Control chars (CR/LF/tab) that could inject new tokens/lines
     /\s*(-|\/)(c|command|exec)\s+/i,  // Command execution flags
     /\$\{.*\}/,           // Variable expansion
@@ -217,6 +218,7 @@ export function validateWorkingDirectory(cwd) {
   // Parentheses are allowed for the same reason as in validateExecutablePath:
   // they are legal in Windows paths and carry no meaning in a VBScript literal.
   const dangerousPatterns = [
+    // eslint-disable-next-line no-control-regex -- matching control characters is exactly what this validator exists to do
     /[\x00-\x1f]/,        // Control characters (newline/CR/tab/etc.)
     /[;&|`$"<>|*?]/,      // Shell metacharacters and Windows-invalid path chars
   ];

@@ -18,7 +18,6 @@ export const SERVER_STATE = {
 // Monitoring state
 let consecutiveEmptyChecks = 0;
 let monitoringActive = false;
-let intervalId = null;
 export let serverState = SERVER_STATE.UNKNOWN;
 
 // Logger instance for this module
@@ -88,7 +87,7 @@ export async function startMonitoring(gracefulShutdownFn, client = null, perform
     logger.info('Monitoring Started');
   }
 
-  intervalId = setInterval(async () => {
+  setInterval(async () => {
     await performMonitorCheck(gracefulShutdownFn, performRestartFn);
   }, config.monitoring.intervalMs);
 }

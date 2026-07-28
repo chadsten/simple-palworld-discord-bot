@@ -1,6 +1,6 @@
 {
   "name": "palworld-discord-bot",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "private": true,
   "type": "module",
   "bin": "src/main.js",
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node src/main.js",
+    "lint": "eslint .",
     "build": "node scripts/brand-tray-exe.js && node scripts/make-ico.js && pkg . --output dist/exos-palworld-bot.exe && node scripts/set-exe-icon.js"
   },
   "pkg": {
@@ -29,7 +30,10 @@
     "trayicon": "^1.2.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@yao-pkg/pkg": "^6.21.0",
+    "eslint": "^10.8.0",
+    "globals": "^17.8.0",
     "png-to-ico": "^3.0.2",
     "resedit": "^3.0.2",
     "sharp": "^0.35.3"
