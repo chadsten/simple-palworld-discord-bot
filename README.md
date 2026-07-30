@@ -13,7 +13,7 @@ All commands require the `palserver` Discord role. Commands marked *(admin)* req
 | Command | What it does |
 |---|---|
 | `/palstatus` | Show server state + player count |
-| `/palplayers` | List connected players |
+| `/palplayers` | List connected players and their userids — the id `/palkick`, `/palban` and `/palunban` take |
 | `/palstart` | Start the server |
 | `/palstop` | Gracefully stop (only when 0 players online) |
 | `/palbounce` | Graceful stop, wait, then restart — a clean reboot |
@@ -21,15 +21,24 @@ All commands require the `palserver` Discord role. Commands marked *(admin)* req
 | `/palannounce` | Broadcast a message to in-game chat *(admin)* |
 | `/palsave` | Force a world save *(admin)* |
 | `/palkill` | Stop the server even with players online — saves and shuts down cleanly, force-kills only if that fails *(admin)* |
+| `/palkick` | Kick a player from the server by userid *(admin)* |
+| `/palban` | Ban a player from the server by userid *(admin)* |
+| `/palunban` | Lift a ban on a player by userid *(admin)* |
 | `/palperf` | Server FPS trend from the current uptime window *(admin)* |
 
-It also **auto-stops** the server after it's been empty for a while, and shows live server status as the bot's Discord presence.
+It also **auto-stops** the server after it's been empty for a while, and shows live server status as the bot's Discord presence — including a transitional "STARTING" or "RESTARTING" label while a boot or reboot is in flight.
 
 ### Announcements
 
 Set `ANNOUNCE_CHANNEL_ID` and the bot posts a short line there whenever the server is started, stopped, rebooted or killed, when it auto-stops an empty server, and when a scheduled restart runs.
 
 If that's the same channel your commands are run in, the bot **skips** the announcement for those commands — the command's own reply already told that channel what happened, so a second message is just a duplicate. Point `ANNOUNCE_CHANNEL_ID` at a *separate* channel to get both. Tray actions and the background monitor have no channel of their own, so they always announce.
+
+### How starting works
+
+After a start or restart brings the server up, the bot waits out a quiet `START_SETTLE_MS` window (60s by default, 0 disables) before the command reply and the announce-channel post go out. Players who pile in the second the server answers tend to hit warm-up bugs (pals stuck in the floor), so the bot gives the server a moment before telling anyone it's up. The invoker sees a "waiting for it to settle" progress line in the meantime, and the bot's presence keeps reading "STARTING" (or "RESTARTING") until the settle window ends — it only flips to "UP" when the reply and announcement go out.
+
+If the pre-start SteamCMD check (`UPDATE_ON_START`) actually installed a new server build, the reply and the announcement both say so and remind players to update their own game clients before joining.
 
 ### How stopping works
 

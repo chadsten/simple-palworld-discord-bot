@@ -22,6 +22,9 @@ import { command as palhelp } from './palhelp.js';
 import { command as palannounce } from './palannounce.js';
 import { command as palsave } from './palsave.js';
 import { command as palkill } from './palkill.js';
+import { command as palkick } from './palkick.js';
+import { command as palban } from './palban.js';
+import { command as palunban } from './palunban.js';
 import { command as palperf } from './palperf.js';
 
 // Registration order is fixed here so the Discord command list and /palhelp
@@ -36,6 +39,9 @@ const commands = [
   palannounce,
   palsave,
   palkill,
+  palkick,
+  palban,
+  palunban,
   palperf
 ];
 

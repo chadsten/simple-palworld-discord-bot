@@ -17,6 +17,15 @@ import config from '../config/index.js';
 export const FORCE_KILL_CONFIRM_MS = 10000;
 
 /**
+ * Player-facing note attached to start/restart messages when the pre-start
+ * SteamCMD check actually installed a new build. A server-side update forces a
+ * matching client update, so anyone reading the announce channel must learn to
+ * update their own game before trying to join. One source of truth for all
+ * three start paths (doStart, doBounce, doScheduledRestart).
+ */
+export const UPDATE_APPLIED_NOTE = 'A server update was applied — update your game client before joining!';
+
+/**
  * The single place that decides whether an action announcement is worth posting.
  *
  * False when no announce channel is configured, and ALSO when the action was
@@ -42,10 +51,13 @@ export function shouldAnnounce(originChannelId) {
  * @param {string|undefined} actor - Display name of who triggered the action
  * @param {string} verb - Past-tense verb, e.g. 'started', 'stopped', 'restarted'
  * @param {string} [originChannelId] - Channel the command was run in - see shouldAnnounce
+ * @param {{ updateApplied?: boolean }} [options] - updateApplied appends the
+ *   client-update note so announce-channel readers know to update before joining
  */
-export async function announceAction(actor, verb, originChannelId) {
+export async function announceAction(actor, verb, originChannelId, { updateApplied = false } = {}) {
   if (!shouldAnnounce(originChannelId)) return;
-  await announceServerEvent(`${actor} ${verb} the server.`);
+  const line = `${actor} ${verb} the server.`;
+  await announceServerEvent(updateApplied ? `${line} ${UPDATE_APPLIED_NOTE}` : line);
 }
 
 /**
@@ -68,21 +80,44 @@ export async function withLockResult(fn) {
 
 /**
  * The start half shared by every path that launches the server (doStart, doBounce
- * and doScheduledRestart): launch the server, flip the monitor to UP, and return
- * the caller's success message with the update-check warning appended when the
- * update-on-start check failed. Deliberately does NOT catch - each caller phrases
- * its own "failed after the stop already happened" message.
- * @param {string} successMessage - Base message to return on success
- * @param {(message: string) => (void|Promise<void>)} [onProgress] - Progress sink for startServer
- * @returns {Promise<string>} Final success message
+ * and doScheduledRestart): launch the server, flip the monitor to UP, wait out the
+ * settle window, and return the caller's success message - the updated variant
+ * when the pre-start check actually installed a build - with the update-check
+ * warning appended when that check failed. Deliberately does NOT catch - each
+ * caller phrases its own "failed after the stop already happened" message.
+ * @param {object} options
+ * @param {string} options.successMessage - Base message to return on success
+ * @param {string} options.updatedMessage - Success message used instead when the
+ *   pre-start SteamCMD check applied an update
+ * @param {(message: string) => (void|Promise<void>)} [options.onProgress] - Progress sink
+ * @returns {Promise<{message: string, updateApplied: boolean}>} Final success
+ *   message plus the update flag, so callers can extend their announcements
  */
-export async function startAndReport(successMessage, onProgress) {
-  const { updateWarning } = await startServer({ onProgress });
+export async function startAndReport({ successMessage, updatedMessage, onProgress }) {
+  const { updateWarning, updateApplied } = await startServer({ onProgress });
 
   // Notify monitor that server is now up
   await setServerUp();
 
-  return updateWarning ? `${successMessage}\n${updateWarning}` : successMessage;
+  // Players race-join the second the server answers REST, which correlates with
+  // in-game bugs (pals stuck in the floor), so give the server a flat quiet
+  // window between "up" and telling anyone about it. This deliberately delays
+  // both the command reply and the announcement, and holds the shared lock for
+  // the duration, so no other lock-taking command can stop or start the server
+  // mid-settle (/palkill deliberately bypasses the lock and still can - it is
+  // the emergency override).
+  if (config.timing.startSettleMs > 0) {
+    if (onProgress) {
+      await onProgress(`Server is up! Waiting ${Math.round(config.timing.startSettleMs / 1000)}s for it to settle before announcing...`);
+    }
+    await sleep(config.timing.startSettleMs);
+  }
+
+  const base = updateApplied ? updatedMessage : successMessage;
+  return {
+    message: updateWarning ? `${base}\n${updateWarning}` : base,
+    updateApplied
+  };
 }
 
 /**

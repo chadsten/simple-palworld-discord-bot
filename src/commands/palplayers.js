@@ -8,7 +8,9 @@ import { requireServerUp } from './shared.js';
 export const command = {
   definition: new SlashCommandBuilder()
     .setName('palplayers')
-    .setDescription('List current players')
+    // The description surfaces in /palhelp and the Discord command picker — it is
+    // how admins discover where the userid that /palkick and /palban take comes from.
+    .setDescription('List current players and their userids')
     .toJSON(),
 
   handler: async (interaction) => {
@@ -20,7 +22,7 @@ export const command = {
     if (!(await requireServerUp(interaction))) return;
 
     const players = await getPlayers();
-    const list = players.length ? formatPlayerList(players) : 'No players online.';
+    const list = players.length ? formatPlayerList(players, { withUserIds: true }) : 'No players online.';
     return safeEdit(interaction, list);
   }
 };

@@ -64,6 +64,15 @@ export async function saveWorld() { return apiPost('/save'); }
 /** Broadcasts a message to all players in in-game chat. */
 export async function announce(message) { return apiPost('/announce', { message }); }
 
+/** Kicks a player by userid (e.g. steam_7656...); message is shown to the player. */
+export async function kickPlayer(userid, message) { return apiPost('/kick', { userid, message }); }
+
+/** Bans a player by userid (e.g. steam_7656...); message is shown to the player. */
+export async function banPlayer(userid, message) { return apiPost('/ban', { userid, message }); }
+
+/** Lifts the ban on a player by userid (e.g. steam_7656...). */
+export async function unbanPlayer(userid) { return apiPost('/unban', { userid }); }
+
 export async function shutdown(seconds = 0, message = 'Stopping...') {
   return apiPost('/shutdown', { waittime: seconds, message });
 }

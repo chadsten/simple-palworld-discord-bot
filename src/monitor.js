@@ -10,4 +10,4 @@
  *     announcements) and its own discordClient + lastKnownServerName state.
  */
 export { startMonitoring, setServerUp, setServerDown } from './monitor/loop.js';
-export { announceServerEvent } from './monitor/presence.js';
+export { announceServerEvent, setPresenceTransition } from './monitor/presence.js';

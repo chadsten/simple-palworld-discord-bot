@@ -11,6 +11,12 @@ const logger = createLogger('Monitor');
 // Discord presentation state - owned here, mutated only within this module.
 let discordClient = null;
 export let lastKnownServerName = 'Palworld Server';
+// Transitional presence label ('STARTING'/'RESTARTING') rendered instead of the
+// UP/DOWN derived from serverState while a start or restart is in flight.
+// Known edge: /palkill bypasses the shared lock and can kill mid-settle, leaving
+// this briefly reading "STARTING" until the starter's finally clears it -
+// accepted, the emergency path optimizes for stopping the server, not presence.
+let transitionLabel = null;
 
 /**
  * Registers the Discord client the presence layer posts through. Called by
@@ -20,6 +26,23 @@ export let lastKnownServerName = 'Palworld Server';
  */
 export function setDiscordClient(client) {
   discordClient = client;
+}
+
+/**
+ * Sets or clears the transitional presence label. This is a DISPLAY-layer
+ * override only - it never touches serverState, so the monitor's view of
+ * reality (and everything armed off it, like the auto-restart countdown) stays
+ * truthful while the presence shows the in-flight operation. While active it
+ * also suppresses the premature "UP" render that setServerUp() would otherwise
+ * cause mid-settle: handleServerUp calls updateDiscordStatus, which renders the
+ * override instead. Awaits the re-render so both setting and clearing take
+ * effect immediately.
+ * @param {string|null} label - Label to show (e.g. 'STARTING', 'RESTARTING'),
+ *   or null to fall back to the real UP/DOWN derived from serverState
+ */
+export async function setPresenceTransition(label) {
+  transitionLabel = label;
+  await updateDiscordStatus();
 }
 
 /**
@@ -49,7 +72,7 @@ export async function updateDiscordStatus() {
     }
     // When server is down, we use the last known server name
 
-    const status = serverState === SERVER_STATE.KNOWN_UP ? 'UP' : 'DOWN';
+    const status = transitionLabel ?? (serverState === SERVER_STATE.KNOWN_UP ? 'UP' : 'DOWN');
     const activityName = `${serverName} is ${status}`;
 
     await discordClient.user.setActivity(activityName, {

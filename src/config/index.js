@@ -155,6 +155,18 @@ const config = {
       120000  // Maximum 2 minutes
     ),
 
+    // Quiet window between the server coming up and the bot telling anyone about
+    // it, in milliseconds (default: 60 seconds). Players race-join the second the
+    // server answers REST, which correlates with in-game bugs (pals stuck in the
+    // floor), so every start path waits this out before its reply and the
+    // announce-channel post go out.
+    startSettleMs: validatePositiveInteger(
+      'START_SETTLE_MS',
+      process.env.START_SETTLE_MS || '60000',
+      0,      // Minimum 0 (no settle wait; announce immediately)
+      300000  // Maximum 5 minutes
+    ),
+
     // How long to wait after a world save before shutting the server down, so the
     // save is durably written to disk (default: 30 seconds). Nothing documents
     // whether the REST /shutdown saves on its way out, so the bot always saves
