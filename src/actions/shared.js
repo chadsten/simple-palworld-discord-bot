@@ -105,11 +105,13 @@ export async function startAndReport({ successMessage, updatedMessage, onProgres
   // both the command reply and the announcement, and holds the shared lock for
   // the duration, so no other lock-taking command can stop or start the server
   // mid-settle (/palkill deliberately bypasses the lock and still can - it is
-  // the emergency override).
+  // the emergency override). There is deliberately NO progress edit during the
+  // settle: the window starts exactly when the server begins answering REST, so
+  // any reply change here - regardless of wording - would timestamp "server just
+  // came up" for channel readers, who may be exactly the race-joining players
+  // the window exists to hold back. The reply stays untouched, showing whatever
+  // it already showed, until the final message lands after the wait.
   if (config.timing.startSettleMs > 0) {
-    if (onProgress) {
-      await onProgress(`Server is up! Waiting ${Math.round(config.timing.startSettleMs / 1000)}s for it to settle before announcing...`);
-    }
     await sleep(config.timing.startSettleMs);
   }
 
