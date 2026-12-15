@@ -4,7 +4,7 @@ import { recordSample } from '../perflog.js';
 import { sanitizeErrorMessage } from '../utils/security.js';
 import { createLogger } from '../utils/logger.js';
 import { logPath, rolloverIfLarge, MAX_LOG_BYTES } from '../utils/logfiles.js';
-import { withLock } from '../lock.js';
+import { withLock, LockBusyError } from '../lock.js';
 import config from '../config/index.js';
 import { updateDiscordStatus, announceServerEvent, setDiscordClient, lastKnownServerName } from './presence.js';
 
@@ -18,6 +18,9 @@ export const SERVER_STATE = {
 // Monitoring state
 let consecutiveEmptyChecks = 0;
 let monitoringActive = false;
+// Uptime from the previous /metrics sample; a smaller value means the server
+// restarted between polls.
+let lastUptimeSeconds = 0;
 export let serverState = SERVER_STATE.UNKNOWN;
 
 // Logger instance for this module
@@ -87,9 +90,19 @@ export async function startMonitoring(gracefulShutdownFn, client = null, perform
     logger.info('Monitoring Started');
   }
 
-  setInterval(async () => {
-    await performMonitorCheck(gracefulShutdownFn, performRestartFn);
-  }, config.monitoring.intervalMs);
+  // Self-scheduling rather than setInterval: the next check is only queued once
+  // this one finishes, so a long auto-stop or slow REST call can never overlap
+  // two checks and double-count consecutiveEmptyChecks.
+  const scheduleNextCheck = () => {
+    setTimeout(async () => {
+      try {
+        await performMonitorCheck(gracefulShutdownFn, performRestartFn);
+      } finally {
+        scheduleNextCheck();
+      }
+    }, config.monitoring.intervalMs);
+  };
+  scheduleNextCheck();
 }
 
 /**
@@ -109,12 +122,8 @@ async function performMonitorCheck(gracefulShutdownFn, performRestartFn = null) 
   // stop) and the next check succeeds. We never force-close the game's handle.
   rolloverIfLarge(logPath('palserver.log'), MAX_LOG_BYTES);
 
-  // Skip monitoring entirely when we know server is down
-  if (serverState === SERVER_STATE.KNOWN_DOWN) {
-    logger.debug('Server state is KNOWN_DOWN, skipping monitoring check');
-    return;
-  }
-
+  // Polled even while KNOWN_DOWN: a server started outside the bot, or one that
+  // finished booting after a start timeout, must still be picked up as UP.
   try {
     // Check if server is up
     logger.debug('Checking server status');
@@ -149,8 +158,15 @@ async function performMonitorCheck(gracefulShutdownFn, performRestartFn = null) 
     try {
       const metrics = await getMetrics();
       recordSample({ uptime: metrics.uptime, fps: metrics.serverfps, players: metrics.currentplayernum });
+      const uptime = metrics.uptime || 0;
+      // Uptime went backwards: the server restarted between polls without the
+      // monitor seeing it down, so a countdown armed for the old instance is stale.
+      if (uptime < lastUptimeSeconds) {
+        cancelRestartCountdown('server restarted between polls');
+      }
+      lastUptimeSeconds = uptime;
       if (config.autoRestart.enabled && performRestartFn) {
-        armRestartCountdown(metrics.uptime || 0, performRestartFn);
+        armRestartCountdown(uptime, performRestartFn);
       }
     } catch (error) {
       logger.warn(`Metrics check skipped: ${sanitizeErrorMessage(error)}`);
@@ -185,10 +201,13 @@ async function performMonitorCheck(gracefulShutdownFn, performRestartFn = null) 
             logger.warn(`Auto-stop failed: ${result.message}`);
             // Keep the counter if shutdown failed (maybe players joined during shutdown)
           }
-        } catch (lockError) {
-          // Lock is busy (manual operation in progress)
-          const sanitizedMessage = sanitizeErrorMessage(lockError);
-          logger.info(`Auto-stop skipped (operation in progress): ${sanitizedMessage}`);
+        } catch (error) {
+          if (error instanceof LockBusyError) {
+            // A manual operation holds the lock; the next check tries again
+            logger.info('Auto-stop skipped (operation in progress)');
+          } else {
+            logger.error(`Auto-stop failed: ${sanitizeErrorMessage(error)}`);
+          }
         }
       }
     } else {

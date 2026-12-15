@@ -32,13 +32,13 @@ export async function gracefulShutdown() {
   const up = await isUp();
   if (!up) return { success: false, message: 'Server already appears **DOWN**.' };
 
-  // First player count check - don't stop if players are online
-  let players = await getPlayers();
-  if (players.length > 0) {
-    return { success: false, message: `Cannot stop: **${players.length}** player(s) online.` };
-  }
-
   try {
+    // First player count check - don't stop if players are online
+    let players = await getPlayers();
+    if (players.length > 0) {
+      return { success: false, message: `Cannot stop: **${players.length}** player(s) online.` };
+    }
+
     // Save world state before shutdown to prevent data loss, then let the write
     // settle - see saveSettleAndShutdown for why the save is never assumed.
     await saveWorld();
@@ -122,16 +122,18 @@ export async function doStop({ actor, originChannelId } = {}) {
  *   message is broadcast into in-game chat by the shutdown; announce defaults to
  *   true and, when false, suppresses doKill's own announce-channel line so a
  *   wrapping caller can post a single summary of its own
- * @returns {Promise<{success: boolean, message: string, forced: boolean}>} forced
- *   tells callers whether the stop escalated, so they need not parse the message. A
- *   server already down on entry (or one that died in the gap just before the force
- *   kill) is a success with forced:false and posts no announcement, since this call
- *   stopped nothing
+ * @returns {Promise<{success: boolean, message: string, forced: boolean, alreadyDown?: boolean}>}
+ *   forced tells callers whether the stop escalated, so they need not parse the
+ *   message. A server already down on entry (or one that died in the gap just
+ *   before the force kill) is a success with forced:false and posts no
+ *   announcement, since this call stopped nothing; alreadyDown is true only when it
+ *   was down on entry, so callers can word their own outcome truthfully
  */
 export async function doKill({ actor, originChannelId, message = 'Server is shutting down.', announce = true } = {}) {
   let stoppedCleanly = false;
+  const upOnEntry = await isUp();
 
-  if (await isUp()) {
+  if (upOnEntry) {
     try {
       stoppedCleanly = await saveSettleAndShutdown(message);
     } catch (e) {
@@ -168,7 +170,7 @@ export async function doKill({ actor, originChannelId, message = 'Server is shut
       // stopped nothing, and a "force-killed"/"cleanly stopped by ${actor}" line
       // would be a lie.
       await setServerDown();
-      return { success: true, message: 'Server is already down.', forced: false };
+      return { success: true, message: 'Server is already down.', forced: false, alreadyDown: !upOnEntry };
     }
     // The server is still responding, so the derived image name never matched a real
     // process - the launcher-misconfiguration failure this message was written for.

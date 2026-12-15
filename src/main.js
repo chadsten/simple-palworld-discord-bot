@@ -10,9 +10,11 @@
  * try/catch. This turns an otherwise fatal import-time crash into a friendly,
  * human-readable message.
  *
- * Anything that escapes the try/catch asynchronously - for example a Discord
- * login rejection surfacing after startup - is routed to the same handler via
- * the process-level unhandledRejection / uncaughtException listeners.
+ * Anything that escapes the try/catch asynchronously during startup - for
+ * example a Discord login rejection - is routed to the same handler via the
+ * process-level unhandledRejection / uncaughtException listeners. Once the
+ * client is ready those listeners are swapped for a runtime handler that logs
+ * to bot.log and shuts down in order (see handleRuntimeFatal).
  *
  * Before any of that, a first-run bootstrap seeds a starter .env in the launch
  * folder when none exists, so a fresh user gets a template to edit instead of a
@@ -26,6 +28,7 @@ import { spawnSync } from 'node:child_process';
 import dotenv from 'dotenv';
 import { healEnv } from './env-heal.js';
 import { createLogger } from './utils/logger.js';
+import { sanitizeErrorMessage } from './utils/security.js';
 import { getBaseDir } from './utils/paths.js';
 import { acquireSingleInstanceLock } from './singleton.js';
 
@@ -176,7 +179,31 @@ function handleFatal(err) {
   pauseIfInteractive();
 }
 
-// Route escaped async failures (e.g. a rejected client.login) to the handler.
+let shuttingDown = false;
+
+/**
+ * Process-level handler for errors that escape after a successful boot. A
+ * runtime fault is not a "failed to start": it is logged to bot.log (stderr is
+ * invisible under the windowless exe) and the bot shuts down in order - Discord
+ * client destroyed, tray helper torn down so its temp copy is cleaned up.
+ * @param {unknown} err - The escaped error
+ * @param {import('discord.js').Client} client - Live Discord client
+ * @param {((exitCode: number) => void)|null} trayShutdown - Tears down the tray
+ *   and exits, or null when the tray never started
+ */
+async function handleRuntimeFatal(err, client, trayShutdown) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  createLogger('Main').error(`Fatal runtime error, shutting down: ${sanitizeErrorMessage(err)}`);
+  try {
+    await client.destroy();
+  } catch { /* exiting anyway */ }
+  if (trayShutdown) trayShutdown(1);
+  else process.exit(1);
+}
+
+// Route escaped async failures during startup (e.g. a rejected client.login) to
+// the startup handler; replaced by handleRuntimeFatal once the client is ready.
 process.on('unhandledRejection', handleFatal);
 process.on('uncaughtException', handleFatal);
 
@@ -232,12 +259,27 @@ if (!bootstrapFirstRun()) {
       // throw from src/config/index.js is caught rather than crashing the process.
       const { client } = await import('./index.js');
 
+      // Set once the tray is up; read at call time by the runtime handler below.
+      let trayShutdown = null;
+
+      // Boot is complete once the client is ready: from then on an escaped error
+      // is a runtime fault, so swap the startup handlers for the runtime one.
+      const { Events } = await import('discord.js');
+      client.once(Events.ClientReady, () => {
+        const onRuntimeFatal = (err) => { void handleRuntimeFatal(err, client, trayShutdown); };
+        process.off('unhandledRejection', handleFatal);
+        process.off('uncaughtException', handleFatal);
+        process.on('unhandledRejection', onRuntimeFatal);
+        process.on('uncaughtException', onRuntimeFatal);
+      });
+
       // Start the system tray only after the bot has booted, and never let a tray
       // failure take the bot down - it keeps running headless if the tray can't
       // start. The tray receives the live client so "Quit" can destroy it cleanly.
       try {
-        const { startTray } = await import('./tray.js');
-        await startTray(client);
+        const { startTray, killTrayAndExit } = await import('./tray.js');
+        const tray = await startTray(client);
+        trayShutdown = (exitCode) => killTrayAndExit(tray, exitCode);
       } catch (trayErr) {
         // handleFatal would exit the process; the tray is non-essential, so just log.
         process.stderr.write(`\n  System tray unavailable: ${trayErr instanceof Error ? trayErr.message : String(trayErr)}\n`);

@@ -13,14 +13,25 @@
 let busy = false;
 
 /**
+ * Thrown by withLock when another operation already holds the lock, so callers
+ * can tell "busy" apart from a real failure inside the locked operation.
+ */
+export class LockBusyError extends Error {
+  constructor() {
+    super('Another operation is in progress.');
+    this.name = 'LockBusyError';
+  }
+}
+
+/**
  * Runs fn while holding the single shared lock. Throws immediately if another
  * operation is already in progress, and always releases the lock afterwards.
  * @param {Function} fn - Async operation to run under the lock
  * @returns {Promise<*>} Whatever fn resolves to
- * @throws {Error} 'Another operation is in progress.' if the lock is held
+ * @throws {LockBusyError} if the lock is held
  */
 export const withLock = async (fn) => {
-  if (busy) throw new Error('Another operation is in progress.');
+  if (busy) throw new LockBusyError();
   busy = true;
   try { return await fn(); } finally { busy = false; }
 };

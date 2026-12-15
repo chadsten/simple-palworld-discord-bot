@@ -100,24 +100,25 @@ export async function createServerStatusEmbed(title, color = '#00ff00', { justSt
 
 /**
  * Renders a shared-action result to a deferred interaction. On success with an
- * embedTitle it attaches a status embed (falling back to a plain message if the
+ * embedTitle it attaches a status embed (falling back to the plain message if the
  * API isn't ready yet to build one); otherwise it edits in the plain message.
  * @param {import('discord.js').ChatInputCommandInteraction} interaction
  * @param {{success: boolean, message: string, embedTitle?: string, justStarted?: boolean}} result - Action
  *   result; justStarted is opt-in, so only an explicit true drops the just-started fields
- * @param {string} embedFallbackMessage - Message to show if the embed can't be built
  * @returns {Promise<*>} The editReply result
  */
-export async function replyWithResult(interaction, result, embedFallbackMessage) {
+export async function replyWithResult(interaction, result) {
   if (result.success && result.embedTitle) {
-    // Check if API is responding and show status if available
+    // Only the embed build is guarded: a failed Discord edit must not trigger a
+    // second edit, and the fallback keeps the result message (e.g. update notes).
+    let embed;
     try {
-      const embed = await createServerStatusEmbed(result.embedTitle, undefined, { justStarted: result.justStarted === true });
-      return safeEdit(interaction, { content: result.message, embeds: [embed] });
+      embed = await createServerStatusEmbed(result.embedTitle, undefined, { justStarted: result.justStarted === true });
     } catch {
-      // API not responding yet, fall back to simple message
-      return safeEdit(interaction, embedFallbackMessage);
+      // API not responding yet, fall back to the plain message
+      return safeEdit(interaction, result.message);
     }
+    return safeEdit(interaction, { content: result.message, embeds: [embed] });
   }
   return safeEdit(interaction, result.message);
 }

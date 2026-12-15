@@ -22,6 +22,6 @@ export const command = {
       originChannelId: interaction.channelId,
       onProgress: (m) => safeEdit(interaction, m)
     });
-    return replyWithResult(interaction, r, 'Bounce complete. Server should be up shortly.');
+    return replyWithResult(interaction, r);
   }
 };

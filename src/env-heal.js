@@ -12,8 +12,8 @@
  * to a no-op rather than throwing - a heal problem must never stop the bot.
  *
  * This runs BEFORE dotenv has necessarily loaded, so it reads the .env FILE
- * directly (never process.env) and, after appending, also seeds the restored
- * values into process.env so the current boot sees them without a restart.
+ * directly (never process.env). The restored values reach process.env through
+ * the dotenv load main.js runs right after, which also unquotes them.
  */
 import fs from 'node:fs';
 
@@ -43,7 +43,7 @@ function parseKeyNames(text) {
  * verbatim assignment line), and the pending block resets. Section headers that
  * precede a key ride along with that key's block, which is acceptable.
  * @param {string} text - Raw .env.example contents
- * @returns {Array<{key: string, value: string, comments: string[], line: string}>}
+ * @returns {Array<{key: string, comments: string[], line: string}>}
  *   Ordered blocks in file order.
  */
 function parseExampleBlocks(text) {
@@ -53,9 +53,7 @@ function parseExampleBlocks(text) {
   for (const line of text.split(/\r?\n/)) {
     const match = KEY_LINE.exec(line);
     if (match) {
-      // Value is everything after the first `=`, verbatim (may itself contain `=`).
-      const value = line.slice(line.indexOf('=') + 1);
-      blocks.push({ key: match[1], value, comments: pending, line });
+      blocks.push({ key: match[1], comments: pending, line });
       pending = [];
     } else {
       // Comment or blank line - part of the next key's pending block.
@@ -120,12 +118,6 @@ export function healEnv(envPath, examplePath) {
     newline;
 
   fs.writeFileSync(envPath, appended);
-
-  // Seed the restored values so the current boot sees them without a restart.
-  // Only fill gaps - never clobber a value already present in process.env.
-  for (const block of missing) {
-    if (process.env[block.key] === undefined) process.env[block.key] = block.value;
-  }
 
   return { healed: missing.map((block) => block.key) };
 }

@@ -28,9 +28,17 @@ export async function startServer({ onProgress } = {}) {
     const already = await isUp();
     if (already) return { updateWarning: null, updateApplied: false };
 
-    // Best-effort SteamCMD update before launch. The isUp() guard above proves the
-    // server isn't answering REST, so it can't hold the install files open - the
-    // precondition for SteamCMD to replace them. Never blocks the start.
+    // REST is silent, but a hung/zombie server process can still be alive - and
+    // launching now would start a SECOND server fighting it for the port and the
+    // save files. Refuse instead and point at the kill path.
+    if (await isServerProcessRunning()) {
+      // No leading slash on the command name: sanitizeErrorMessage would strip it as a path.
+      throw new Error('A server process is still running but its REST API is not answering. Kill it first (the palkill command, or Kill Server in the tray), then start again.');
+    }
+
+    // Best-effort SteamCMD update before launch. Both guards above prove no server
+    // is running, so nothing holds the install files open - the precondition for
+    // SteamCMD to replace them. Never blocks the start.
     const { updateWarning, updateApplied } = await maybeRunUpdate(onProgress);
 
     const serviceName = config.server.serviceName;
@@ -72,10 +80,9 @@ export async function startServer({ onProgress } = {}) {
  * matching update. Never throws: an update problem must never block the start.
  *
  * Skipped (updateWarning null) when UPDATE_ON_START is off or STEAMCMD_PATH is
- * unset, and also when a server process is still alive - isUp() probes the REST
- * API, but a hung/zombie server that stopped answering REST can still hold the
- * file locks SteamCMD needs, so we never update while any server process lives.
- * On failure it surfaces loudly in bot.log and the announce channel here, and
+ * unset. The caller has already refused to start while any server process lives,
+ * so no hung server can be holding the file locks SteamCMD needs. On failure it
+ * surfaces loudly in bot.log and the announce channel here, and
  * returns the warning for the Discord reply.
  * @param {(message: string) => (void|Promise<void>)} [onProgress] - Coarse progress sink
  * @returns {Promise<{updateWarning: string|null, updateApplied: boolean}>}
@@ -83,11 +90,6 @@ export async function startServer({ onProgress } = {}) {
 async function maybeRunUpdate(onProgress) {
   if (!config.steam.updateOnStart || !config.steam.steamcmdPath) {
     logger.debug('Update-on-start disabled or STEAMCMD_PATH unset; skipping update');
-    return { updateWarning: null, updateApplied: false };
-  }
-
-  if (await isServerProcessRunning()) {
-    logger.warn('Skipping SteamCMD update: a server process is still alive (REST may be unresponsive)');
     return { updateWarning: null, updateApplied: false };
   }
 

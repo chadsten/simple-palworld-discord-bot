@@ -19,6 +19,7 @@ import { ensureLogDir, logPath, rolloverIfLarge, MAX_LOG_BYTES } from './utils/l
 import { sanitizeErrorMessage } from './utils/security.js';
 import { createLogger } from './utils/logger.js';
 import { killTree } from './servercontrol.js';
+import { reportProgress } from './utils/async.js';
 import config from './config/index.js';
 
 const logger = createLogger('SteamUpdate');
@@ -124,9 +125,7 @@ export async function runSteamUpdate({ onProgress } = {}) {
 
   // ONE coarse pre-run message. Guarded so a Discord reply failure here can never
   // reject and abort the launch - the update is best-effort.
-  if (onProgress) {
-    try { await onProgress('Checking for server updates...'); } catch {}
-  }
+  await reportProgress(onProgress, 'Checking for server updates...');
 
   logger.debug(`Starting SteamCMD update (app ${appId})`);
 

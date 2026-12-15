@@ -29,9 +29,14 @@ const LOG_LEVELS = {
 const LEVEL_NAMES = ['ERROR', 'WARN', 'INFO', 'DEBUG'];
 
 /**
- * Current log level (configurable via environment)
+ * Current log level (configurable via environment). Resolved on every call, not
+ * at module load: this module is imported before main.js runs dotenv, so a
+ * load-time read would never see LOG_LEVEL from .env.
+ * @returns {number} Active LOG_LEVELS value
  */
-const CURRENT_LEVEL = LOG_LEVELS[process.env.LOG_LEVEL?.toUpperCase()] ?? LOG_LEVELS.INFO;
+function currentLevel() {
+  return LOG_LEVELS[process.env.LOG_LEVEL?.toUpperCase()] ?? LOG_LEVELS.INFO;
+}
 
 /**
  * ANSI color codes for console output
@@ -97,7 +102,7 @@ function appendToFile(line) {
 }
 
 function log(level, component, message) {
-  if (level > CURRENT_LEVEL) {
+  if (level > currentLevel()) {
     return;
   }
 

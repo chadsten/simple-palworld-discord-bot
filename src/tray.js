@@ -47,14 +47,13 @@ function openPath(filePath) {
     try { ensureLogDir(); } catch {}
     target = getLogDir();
   }
-  try {
-    // explorer.exe resolves both files (default handler) and folders. shell:false
-    // with an args array keeps the path injection-safe.
-    spawn('explorer', [target], { detached: true, stdio: 'ignore' }).unref();
-    logger.debug(`Opened ${target === filePath ? 'file' : 'logs folder'}: ${target}`);
-  } catch (error) {
-    logger.warn(`Could not open path: ${sanitizeErrorMessage(error)}`);
-  }
+  // explorer.exe resolves both files (default handler) and folders. shell:false
+  // with an args array keeps the path injection-safe. Spawn failures arrive as
+  // an async 'error' event - unhandled, that event would crash the bot.
+  spawn('explorer', [target], { detached: true, stdio: 'ignore' })
+    .on('error', (error) => logger.warn(`Could not open path: ${sanitizeErrorMessage(error)}`))
+    .unref();
+  logger.debug(`Opened ${target === filePath ? 'file' : 'logs folder'}: ${target}`);
 }
 
 /**
@@ -68,37 +67,40 @@ const TRAY_TEARDOWN_MS = 300;
  * Tears down the tray helper and exits after a short grace period so the temp
  * helper copy is cleaned up (see TRAY_TEARDOWN_MS).
  * @param {object} tray - The active tray instance
+ * @param {number} [exitCode=0] - Process exit code
  */
-function killTrayAndExit(tray) {
+export function killTrayAndExit(tray, exitCode = 0) {
   tray.kill();
-  setTimeout(() => process.exit(0), TRAY_TEARDOWN_MS);
+  setTimeout(() => process.exit(exitCode), TRAY_TEARDOWN_MS);
 }
 
 /**
  * Relaunches a fresh instance of the running bot (the packaged exe, or
  * node + this script from source) detached, then tears down the tray and exits.
+ * Exits only once the replacement has actually spawned: a spawn failure arrives
+ * as an async 'error' event, and exiting first would leave no bot running.
  * @param {object} tray - The active tray instance
  */
 function restartBot(tray) {
-  try {
-    logger.info('Restart requested from tray');
-    // process.execPath is the exe under pkg, or the node binary from source;
-    // process.argv.slice(1) carries the script path (empty for the packaged exe).
-    spawn(process.execPath, process.argv.slice(1), {
-      detached: true,
-      stdio: 'ignore',
-      cwd: process.cwd(),
-      // Signal the replacement instance to use the single-instance retry window so
-      // it waits out this instance's ~TRAY_TEARDOWN_MS exit (which releases the
-      // pipe) instead of seeing EADDRINUSE and refusing to start.
-      env: { ...process.env, PALBOT_SINGLETON_HANDOFF: '1' }
-    }).unref();
-  } catch (error) {
+  logger.info('Restart requested from tray');
+  // process.execPath is the exe under pkg, or the node binary from source;
+  // process.argv.slice(1) carries the script path (empty for the packaged exe).
+  const child = spawn(process.execPath, process.argv.slice(1), {
+    detached: true,
+    stdio: 'ignore',
+    cwd: process.cwd(),
+    // Signal the replacement instance to use the single-instance retry window so
+    // it waits out this instance's ~TRAY_TEARDOWN_MS exit (which releases the
+    // pipe) instead of seeing EADDRINUSE and refusing to start.
+    env: { ...process.env, PALBOT_SINGLETON_HANDOFF: '1' }
+  });
+  child.on('error', (error) => {
     logger.error(`Restart failed to spawn a new instance: ${sanitizeErrorMessage(error)}`);
-    return;
-  }
-
-  killTrayAndExit(tray);
+  });
+  child.on('spawn', () => {
+    child.unref();
+    killTrayAndExit(tray);
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ import { isServerProcessRunning } from '../servercontrol.js';
 import { setServerUp, announceServerEvent } from '../monitor.js';
 import { sanitizeErrorMessage } from '../utils/security.js';
 import { sleep, waitFor } from '../utils/async.js';
-import { withLock } from '../lock.js';
+import { withLock, LockBusyError } from '../lock.js';
 import config from '../config/index.js';
 
 /**
@@ -61,10 +61,11 @@ export async function announceAction(actor, verb, originChannelId, { updateAppli
 }
 
 /**
- * Runs an action body under the single shared lock and turns a BUSY LOCK into the
- * standard failure result. This is the ONE place that owns that error contract;
- * the bodies keep their own try/catch for the failures they want to phrase
- * themselves. doKill deliberately does not go through here - see its comment.
+ * Runs an action body under the single shared lock and turns a BUSY LOCK (or an
+ * error the body did not catch itself) into the standard failure result. This is
+ * the ONE place that owns that error contract; the bodies keep their own
+ * try/catch for the failures they want to phrase themselves. doKill deliberately
+ * does not go through here - see its comment.
  * @param {() => Promise<{success: boolean, message: string, embedTitle?: string}>} fn - Action body
  * @returns {Promise<{success: boolean, message: string, embedTitle?: string}>}
  * @private
@@ -73,8 +74,9 @@ export async function withLockResult(fn) {
   try {
     return await withLock(fn);
   } catch (err) {
-    // Lock busy - another operation is in progress
-    return { success: false, message: sanitizeErrorMessage(err) };
+    if (err instanceof LockBusyError) return { success: false, message: err.message };
+    // A real failure inside the action body, not a busy lock
+    return { success: false, message: `Operation failed: \`${sanitizeErrorMessage(err)}\`` };
   }
 }
 

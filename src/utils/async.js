@@ -11,6 +11,19 @@
 export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 /**
+ * Sends a line to an optional progress sink without ever throwing. Progress is
+ * cosmetic (usually a Discord reply edit), so a failed edit must never abort the
+ * operation it reports on.
+ * @param {((message: string) => (void|Promise<void>))|undefined} onProgress - Progress sink
+ * @param {string} message - Progress line
+ * @returns {Promise<void>}
+ */
+export async function reportProgress(onProgress, message) {
+  if (!onProgress) return;
+  try { await onProgress(message); } catch {}
+}
+
+/**
  * Polls a predicate until it returns truthy or the timeout elapses
  * @param {Function} predicate - Async or sync function returning a truthy value when done
  * @param {number} timeoutMs - Maximum time to wait in milliseconds

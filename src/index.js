@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, MessageFlags, REST, Routes } from 'discord.js';
+import { Client, Events, GatewayIntentBits, MessageFlags, REST, Routes } from 'discord.js';
 import { commandDefinitions, commandHandlers } from './commands/index.js';
 import { startMonitoring } from './monitor.js';
 import { sanitizeErrorMessage } from './utils/security.js';
@@ -17,7 +17,7 @@ const client = new Client({
   allowedMentions: { parse: [] }
 });
 
-client.once('ready', async () => {
+client.once(Events.ClientReady, async () => {
   logger.info(`Bot logged in as ${client.user.tag}`);
 
   // Auto-register slash commands on startup so a packaged build is self-sufficient.
@@ -39,7 +39,7 @@ client.once('ready', async () => {
   await startMonitoring(gracefulShutdown, client, doScheduledRestart);
 });
 
-client.on('interactionCreate', async (interaction) => {
+client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
 
   // Single DRY line naming who ran what, on the happy path for every command.
@@ -57,11 +57,17 @@ client.on('interactionCreate', async (interaction) => {
     logger.error(`Command error: ${interaction.commandName} by ${interaction.user.tag} - ${sanitizedMessage}`);
 
     // Handle both deferred and non-deferred interactions appropriately
-    // Deferred interactions require editReply, while others use reply
-    if (interaction.deferred || interaction.replied) {
-      return safeEdit(interaction, 'Unexpected error. Check bot logs.');
-    } else {
-      return safeReply(interaction, { content: 'Unexpected error. Check bot logs.', flags: MessageFlags.Ephemeral });
+    // Deferred interactions require editReply, while others use reply.
+    // This is the last line of defence: discord.js never awaits this listener, so
+    // a failed fallback reply would become an unhandled rejection - log it instead.
+    try {
+      if (interaction.deferred || interaction.replied) {
+        await safeEdit(interaction, 'Unexpected error. Check bot logs.');
+      } else {
+        await safeReply(interaction, { content: 'Unexpected error. Check bot logs.', flags: MessageFlags.Ephemeral });
+      }
+    } catch (replyErr) {
+      logger.error(`Could not report command error to Discord: ${sanitizeErrorMessage(replyErr)}`);
     }
   }
 });

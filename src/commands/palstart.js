@@ -23,6 +23,6 @@ export const command = {
       originChannelId: interaction.channelId,
       onProgress: (m) => safeEdit(interaction, m)
     });
-    return replyWithResult(interaction, r, 'Launch requested. Server should be up shortly.');
+    return replyWithResult(interaction, r);
   }
 };

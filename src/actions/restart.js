@@ -1,6 +1,6 @@
 import { announceServerEvent, setPresenceTransition } from '../monitor.js';
 import { sanitizeErrorMessage } from '../utils/security.js';
-import { sleep } from '../utils/async.js';
+import { sleep, reportProgress } from '../utils/async.js';
 import config from '../config/index.js';
 import { withLockResult, startAndReport, announceAction, UPDATE_APPLIED_NOTE } from './shared.js';
 import { gracefulShutdown, doKill } from './stop.js';
@@ -11,7 +11,7 @@ import { gracefulShutdown, doKill } from './stop.js';
  * announce it, so all of that is passed in and the sequencing lives here once.
  * Assumes the caller already holds the shared lock.
  * @param {object} options
- * @param {() => Promise<{success: boolean, message: string, forced?: boolean}>} options.stop -
+ * @param {() => Promise<{success: boolean, message: string, forced?: boolean, alreadyDown?: boolean}>} options.stop -
  *   Stop strategy; its structured result is passed on to announceSuccess
  * @param {string} options.abortPrefix - Leader for the message returned when the stop refused
  * @param {string} options.failurePrefix - Leader for the message returned when the start failed
@@ -44,10 +44,9 @@ async function runRestartPipeline({
       return { success: false, message: `${abortPrefix}${stopResult.message}` };
     }
 
-    // Stop succeeded - surface the intermediate message and wait before restarting
-    if (onProgress) {
-      await onProgress(`Server stopped. Restarting in ${Math.round(config.timing.bounceDelayMs / 1000)}s...`);
-    }
+    // Stop succeeded - surface the intermediate message and wait before restarting.
+    // Guarded: a failed reply edit here must not leave the server stopped.
+    await reportProgress(onProgress, `Server stopped. Restarting in ${Math.round(config.timing.bounceDelayMs / 1000)}s...`);
     await sleep(config.timing.bounceDelayMs);
 
     try {
@@ -140,9 +139,11 @@ export async function doScheduledRestart() {
     successMessage: 'Scheduled restart completed.',
     updatedMessage: 'Scheduled restart completed after applying an update.',
     announceSuccess: (stopResult, updateApplied) => {
-      const line = stopResult.forced
-        ? '🔁 Scheduled restart complete — the clean stop did not take, so the server was force-stopped.'
-        : '🔁 Scheduled restart complete — the server was gracefully stopped and restarted.';
+      const line = stopResult.alreadyDown
+        ? '🔁 Scheduled restart complete — the server was already down, so it was started again.'
+        : stopResult.forced
+          ? '🔁 Scheduled restart complete — the clean stop did not take, so the server was force-stopped.'
+          : '🔁 Scheduled restart complete — the server was gracefully stopped and restarted.';
       return announceServerEvent(updateApplied ? `${line} ${UPDATE_APPLIED_NOTE}` : line);
     },
     announceFailure: () => announceServerEvent('⚠️ Scheduled restart stopped the server but could not start it again. See logs.')
