@@ -2,11 +2,14 @@
  * FPS sample log
  *
  * One CSV row per monitor poll - timestamp, uptime, FPS and player count taken
- * from the SAME /metrics sample - scoped to the server's CURRENT uptime window.
- * That scoping is the point: the question this log answers is whether the frame
- * rate degrades with player count (normal load) or with uptime at a flat player
- * count (the memory-leak signature), and mixing samples from several server
- * lifetimes into one file would destroy the correlation.
+ * from the SAME /metrics sample. The question this log answers is whether the
+ * frame rate degrades with player count (normal load) or with uptime at a flat
+ * player count (the memory-leak signature).
+ *
+ * The file is an append-only history across server restarts, so separate sessions
+ * can be compared. A drop in the uptime column marks where a new server lifetime
+ * begins; readSamples() uses it to return the latest lifetime only, because mixing
+ * several into one summary would destroy the correlation.
  *
  * The file lives beside the running process in logs/ like every other log, so the
  * operator can copy it out and open it in a spreadsheet. Every write is
@@ -27,7 +30,7 @@ const logger = createLogger('PerfLog');
 /** Sample log file name, resolved inside the launch folder's logs/ directory. */
 const FILE_NAME = 'fps.csv';
 
-/** CSV header, rewritten whenever the file is (re)created. */
+/** CSV header, written when the file is created. */
 const HEADER = 'timestamp,uptime,fps,players';
 
 /** Seconds in the comparison windows used by summarize(). */
@@ -99,31 +102,7 @@ function toLines(text) {
 }
 
 /**
- * Uptime of the most recent complete row, scanning backwards so a torn final line
- * from an interrupted write doesn't hide the real last sample.
- * @param {string|null} text - Raw file contents from readText()
- * @returns {number|null} Last logged uptime, or null when there is no usable row
- * @private
- */
-function lastLoggedUptime(text) {
-  if (!text) return null;
-  const lines = toLines(text);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const row = parseRow(lines[i]);
-    if (row) return row.uptime;
-  }
-  return null;
-}
-
-/**
- * Appends one sample, resetting the file when the server has restarted.
- *
- * Restart detection is based on the UPTIME COLUMN going backwards rather than on
- * the bot starting the server, deliberately: the bot is swapped and restarted far
- * more often than the server is, and the server can equally restart (or crash and
- * be relaunched) while the bot is down. The uptime counter is the only signal
- * that survives both, and a drop in it means the samples above belong to a
- * previous server lifetime.
+ * Appends one sample to the history.
  *
  * Best-effort: never throws, so the monitor is never disturbed by a failed write.
  * @param {{uptime: number, fps: number, players: number}} sample - Values from a
@@ -139,11 +118,8 @@ export function recordSample({ uptime, fps, players }) {
     ensureLogDir();
     const file = logPath(FILE_NAME);
     const text = readText(file);
-    const previousUptime = lastLoggedUptime(text);
 
-    // Null covers a missing or header-only file; a higher previous uptime means
-    // the server restarted underneath us. Either way, start a fresh file.
-    if (previousUptime === null || previousUptime > uptime) {
+    if (text === null) {
       fs.writeFileSync(file, `${HEADER}\n`);
     } else if (!text.endsWith('\n')) {
       // An interrupted write can leave the file without its trailing newline;
@@ -158,9 +134,15 @@ export function recordSample({ uptime, fps, players }) {
 }
 
 /**
- * Reads every complete sample from the log, oldest first. The header and any
- * malformed or partial line - including a torn final line from a write that was
- * interrupted mid-append - are skipped rather than throwing.
+ * Reads the complete samples of the server's latest lifetime, oldest first. The
+ * header and any malformed or partial line - including a torn final line from a
+ * write that was interrupted mid-append - are skipped rather than throwing.
+ *
+ * Restarts are detected from the UPTIME COLUMN going backwards rather than from
+ * the bot starting the server, deliberately: the bot is swapped and restarted far
+ * more often than the server is, and the server can equally restart (or crash and
+ * be relaunched) while the bot is down. The uptime counter is the only signal
+ * that survives both.
  * @returns {Array<{timestamp: string, uptime: number, fps: number, players: number}>}
  *   Parsed samples, empty when the file is missing or unreadable
  */
@@ -169,10 +151,12 @@ export function readSamples() {
     const text = readText(logPath(FILE_NAME));
     if (!text) return [];
 
-    const samples = [];
+    let samples = [];
     for (const line of toLines(text)) {
       const row = parseRow(line);
-      if (row) samples.push(row);
+      if (!row) continue;
+      if (samples.length && row.uptime < samples[samples.length - 1].uptime) samples = [];
+      samples.push(row);
     }
     return samples;
   } catch (error) {

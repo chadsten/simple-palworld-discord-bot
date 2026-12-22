@@ -25,7 +25,7 @@ export const command = {
     if (summary.count === 0) {
       return safeEdit(interaction,
         `No FPS samples yet. The bot records one every monitor poll (~${pollMinutes} min) while the server is up, `
-        + 'and starts a fresh log each time the server restarts — check back after it has been up a while.');
+        + 'and this summary covers the time since the last restart — check back after it has been up a while.');
     }
 
     const embed = new EmbedBuilder()

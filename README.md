@@ -54,7 +54,7 @@ Set `AUTO_RESTART_ENABLED=true` in your `.env` and the bot reboots the server ev
 
 ### Performance log
 
-While the server is up, every monitor poll (~10 minutes) appends one row to `logs/fps.csv` — timestamp, uptime, server FPS and player count, all read from the same sample. The log covers the server's **current uptime window only**: whenever the uptime counter goes backwards the bot knows the server restarted and starts the file fresh, so the rows always describe one continuous session. It's plain CSV — copy it out and open it in a spreadsheet whenever you want to plot it yourself.
+While the server is up, every monitor poll (~10 minutes) appends one row to `logs/fps.csv` — timestamp, uptime, server FPS and player count, all read from the same sample. The log is a **running history across restarts**: whenever the uptime column goes backwards, a new server session began. `/palperf` summarizes only the latest session. It's plain CSV — copy it out and open it in a spreadsheet whenever you want to plot it yourself.
 
 `/palperf` reads that file and summarises it in Discord: average, min and max FPS, average and peak players, and — once there's more than two hours of data — the first hour compared against the most recent one. That comparison is the point. FPS falling as players join is ordinary load; FPS falling while the player count stays flat is what a memory leak looks like.
 
