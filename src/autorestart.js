@@ -16,12 +16,17 @@
  *    already at or past the interval - is floored to the full warning chain
  *    instead of collapsing (see MIN_COUNTDOWN_SECONDS).
  *
+ * TWO TRIGGERS share that countdown: uptime reaching RESTART_INTERVAL_HOURS, and
+ * - when RESTART_BELOW_FPS is set - a sustained FPS drop, which starts the same
+ * countdown early (see hasSustainedLowFps).
+ *
  * This module owns ONLY the scheduling and its timers. The restart itself is
  * injected as performRestart, so no import edge is created toward actions.js or
  * monitor.js - monitor.js -> autorestart.js -> actions.js would close a cycle,
  * since actions.js already imports monitor.js.
  */
 import { announce } from './palworld.js';
+import { readSamples } from './perflog.js';
 import { createLogger } from './utils/logger.js';
 import { sanitizeErrorMessage } from './utils/security.js';
 import config from './config/index.js';
@@ -67,6 +72,22 @@ const ARM_THRESHOLD_SECONDS = WARNING_MINUTES[0] * 60 + config.monitoring.interv
  * chain - or none at all, restarting a populated server on the spot.
  */
 const MIN_COUNTDOWN_SECONDS = WARNING_MINUTES[0] * 60;
+
+/**
+ * Uptime before low FPS may start a countdown. A restart this soon after the last
+ * one is more disruptive than the lag it would fix.
+ */
+const LOW_FPS_MIN_UPTIME_SECONDS = 3 * 3600;
+
+/**
+ * How long FPS must stay low before it counts. Single-poll dips are common and
+ * recover by themselves (a glitched tree once held the server at 8 FPS for three
+ * minutes), so one bad reading must never cost players a restart.
+ */
+const LOW_FPS_WINDOW_SECONDS = 30 * 60;
+
+/** Polls that fit in that window: 3 at the 10-minute default. */
+const LOW_FPS_READINGS = Math.ceil((LOW_FPS_WINDOW_SECONDS * 1000) / config.monitoring.intervalMs);
 
 /**
  * How long a failed restart must be left alone before another is armed: one full
@@ -135,8 +156,25 @@ function startFailureCooldown() {
 }
 
 /**
+ * Whether every FPS reading in the last LOW_FPS_WINDOW_SECONDS was below
+ * RESTART_BELOW_FPS. Requires a full window of readings, so a gap (the bot was
+ * down, or /metrics failed) delays the decision instead of making it on less data.
+ * @param {number} uptimeSeconds - Current server uptime
+ * @returns {boolean} true when FPS has been low for the whole window
+ * @private
+ */
+function hasSustainedLowFps(uptimeSeconds) {
+  const { belowFps } = config.autoRestart;
+  if (belowFps === 0 || uptimeSeconds < LOW_FPS_MIN_UPTIME_SECONDS) return false;
+
+  const recent = readSamples().filter(s => s.uptime > uptimeSeconds - LOW_FPS_WINDOW_SECONDS);
+  return recent.length >= LOW_FPS_READINGS && recent.every(s => s.fps < belowFps);
+}
+
+/**
  * Arms the restart countdown if the given uptime puts the server inside the
- * warning window. Idempotent per window: once armed, later polls are no-ops
+ * warning window, or if FPS has been low for long enough to restart early.
+ * Idempotent per window: once armed, later polls are no-ops
  * until the countdown completes or is cancelled.
  *
  * Warnings whose fire time has already passed are SKIPPED rather than burst into
@@ -163,14 +201,18 @@ export function armRestartCountdown(uptimeSeconds, performRestart) {
   // The window check MUST see the RAW remainder: flooring first would report at
   // least 30 minutes left forever and arm the countdown an interval too early.
   const rawSecondsRemaining = config.autoRestart.intervalHours * 3600 - uptimeSeconds;
-  if (rawSecondsRemaining > ARM_THRESHOLD_SECONDS) {
+  const dueByUptime = rawSecondsRemaining <= ARM_THRESHOLD_SECONDS;
+  if (!dueByUptime && !hasSustainedLowFps(uptimeSeconds)) {
     logger.debug(`Not in restart window yet (${Math.round(rawSecondsRemaining / 60)} minutes remaining)`);
     return false;
   }
 
   armed = true;
 
-  const secondsRemaining = Math.max(rawSecondsRemaining, MIN_COUNTDOWN_SECONDS);
+  // A low-FPS restart goes as soon as the full warning chain allows.
+  const secondsRemaining = dueByUptime
+    ? Math.max(rawSecondsRemaining, MIN_COUNTDOWN_SECONDS)
+    : MIN_COUNTDOWN_SECONDS;
 
   const scheduled = [];
   for (const minutes of WARNING_MINUTES) {
@@ -218,12 +260,15 @@ export function armRestartCountdown(uptimeSeconds, performRestart) {
     ? `${wholeMinutes}m ${clampedSeconds % 60}s`
     : `${clampedSeconds}s`;
 
-  const overdueNote = rawSecondsRemaining < MIN_COUNTDOWN_SECONDS
-    ? ' (already due - started a full countdown instead)'
-    : '';
+  let note = '';
+  if (!dueByUptime) {
+    note = ` (FPS below ${config.autoRestart.belowFps} for ${LOW_FPS_READINGS} readings in a row)`;
+  } else if (rawSecondsRemaining < MIN_COUNTDOWN_SECONDS) {
+    note = ' (already due - started a full countdown instead)';
+  }
 
   logger.info(
-    `Restart countdown armed: restarting in ${eta}${overdueNote}; ` +
+    `Restart countdown armed: restarting in ${eta}${note}; ` +
     `warnings at ${scheduled.length ? scheduled.join(', ') : 'none'}`
   );
   return true;

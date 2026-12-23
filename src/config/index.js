@@ -224,6 +224,16 @@ const config = {
            // so a sub-hour interval could want to warn about the next restart
            // before the previous one had even finished.
       168  // Maximum 1 week
+    ),
+
+    // Restart early when FPS stays below this (default: 0 = off, uptime only).
+    // Off by default because the right value depends on the server's FPS cap: a
+    // cutoff suited to a 120 FPS server would restart a 60 FPS one forever.
+    belowFps: validatePositiveInteger(
+      'RESTART_BELOW_FPS',
+      process.env.RESTART_BELOW_FPS || '0',
+      0,   // Minimum 0 (off)
+      240
     )
   },
 

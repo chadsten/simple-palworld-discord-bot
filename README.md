@@ -52,6 +52,8 @@ If the pre-start SteamCMD check (`UPDATE_ON_START`) actually installed a new ser
 
 Set `AUTO_RESTART_ENABLED=true` in your `.env` and the bot reboots the server every `RESTART_INTERVAL_HOURS` of uptime (default 6, minimum 1). It warns in-game at **30, 20, 10, 5, 3, 2 and 1 minutes** before the restart, then saves the world and shuts the server down cleanly — with players online if need be — force-killing it only if the clean shutdown doesn't take. The warning schedule is fixed. A restart that fails isn't retried until a full interval has passed.
 
+To restart sooner only when the server is actually struggling, set `RESTART_BELOW_FPS` (default 0, off). Once the server has been up 3 hours, FPS staying below that number for 30 minutes straight starts the same countdown early; a brief dip doesn't. `RESTART_INTERVAL_HOURS` then acts as the latest a restart can happen. For example, `RESTART_INTERVAL_HOURS=8` with `RESTART_BELOW_FPS=100` suits a server that normally runs at 120. Check `/palperf` for your normal FPS before picking a number.
+
 ### Performance log
 
 While the server is up, every monitor poll (~10 minutes) appends one row to `logs/fps.csv` — timestamp, uptime, server FPS and player count, all read from the same sample. The log is a **running history across restarts**: whenever the uptime column goes backwards, a new server session began. `/palperf` summarizes only the latest session. It's plain CSV — copy it out and open it in a spreadsheet whenever you want to plot it yourself.
