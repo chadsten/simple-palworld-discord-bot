@@ -83,8 +83,8 @@ export function detectSteamUpdateResult(output, appId) {
 export async function runSteamUpdate({ onProgress } = {}) {
   const steamcmdPath = config.steam.steamcmdPath;
   const appId = config.steam.appId;
-  // Empty STEAM_INSTALL_DIR falls back to the server's START_CWD.
-  const installDir = config.steam.installDir || config.server.startWorkingDirectory;
+  // Empty STEAM_INSTALL_DIR falls back to the server's START_CWD (see config).
+  const installDir = config.steam.installDir;
 
   if (!steamcmdPath) {
     return { ok: false, updated: false, reason: 'STEAMCMD_PATH is not configured.' };

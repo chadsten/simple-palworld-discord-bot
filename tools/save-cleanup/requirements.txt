@@ -1,0 +1,5 @@
+# Pinned: the parser must round-trip saves byte-identical, so upgrade only after re-testing.
+palworld-save-tools==0.24.0
+pyooz==0.0.8
+numpy==2.6.0
+pyinstaller==6.22.3

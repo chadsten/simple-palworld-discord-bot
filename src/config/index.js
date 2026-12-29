@@ -249,8 +249,9 @@ const config = {
     // Steam app id of the Palworld dedicated server (2394010 is confirmed correct).
     appId: validatePositiveInteger('STEAM_APP_ID', process.env.STEAM_APP_ID || '2394010'),
 
-    // Install directory SteamCMD updates into. Empty falls back to START_CWD.
-    installDir: validateOptionalString(process.env.STEAM_INSTALL_DIR),
+    // Server install directory (SteamCMD updates into it; the save cleanup finds
+    // the world under it). Empty falls back to START_CWD.
+    installDir: validateOptionalString(process.env.STEAM_INSTALL_DIR) || validateOptionalString(process.env.START_CWD),
 
     // Kill the update if no SteamCMD output arrives for this long (default: 2 min).
     // SteamCMD streams continuous progress, so silence means it wedged.
@@ -268,6 +269,14 @@ const config = {
       60000,    // Minimum 1 minute
       3600000   // Maximum 1 hour
     )
+  },
+
+  // Duplicate-Chest Cleanup Configuration
+  // Runs tools/save-cleanup before every server start, after the SteamCMD update,
+  // while the server is confirmed stopped. Needs the install dir above.
+  saveCleanup: {
+    // Master switch: off unless explicitly enabled.
+    dedupeChests: validateBoolean('DEDUPE_CHESTS_ON_START', process.env.DEDUPE_CHESTS_ON_START, false)
   },
 
   // Pre-Start Command Configuration

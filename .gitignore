@@ -152,3 +152,8 @@ build/
 discord-token.txt
 palworld-password.txt
 TASKS.md
+
+# Local builds of tools/save-cleanup
+__pycache__/
+.venv/
+*.spec

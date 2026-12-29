@@ -6,6 +6,7 @@ import { isServerProcessRunning } from '../servercontrol.js';
 import { announceServerEvent } from '../monitor.js';
 import { runSteamUpdate } from '../steamupdate.js';
 import { runPreStart } from '../prestart.js';
+import { runSaveCleanup } from '../savecleanup.js';
 import config from '../config/index.js';
 import { startWindowsService } from './service.js';
 import { runSecureDetached } from './hiddenLaunch.js';
@@ -42,8 +43,10 @@ export async function startServer({ onProgress } = {}) {
     // SteamCMD to replace them. Never blocks the start.
     const { updateWarning, updateApplied } = await maybeRunUpdate(onProgress);
 
-    // Best-effort host-side maintenance (PRE_START_CMD), same guarantees as the
-    // update: the server is confirmed stopped, and a failure never blocks the start.
+    // Best-effort host-side maintenance (the duplicate-chest cleanup, then
+    // PRE_START_CMD), same guarantees as the update: the server is confirmed
+    // stopped, and a failure never blocks the start.
+    await maybeRunSaveCleanup(onProgress);
     await maybeRunPreStart(onProgress);
 
     const serviceName = config.server.serviceName;
@@ -112,6 +115,19 @@ async function maybeRunUpdate(onProgress) {
     updateWarning: '⚠️ Update check failed — starting on the current build. See logs.',
     updateApplied: false
   };
+}
+
+/**
+ * Runs the duplicate-chest cleanup before launch, when DEDUPE_CHESTS_ON_START is
+ * on. Never throws: a failure is logged and the server starts on the save as it
+ * was (see savecleanup.js).
+ * @param {(message: string) => (void|Promise<void>)} [onProgress] - Coarse progress sink
+ */
+async function maybeRunSaveCleanup(onProgress) {
+  if (!config.saveCleanup.dedupeChests) return;
+  const result = await runSaveCleanup({ onProgress });
+  if (result.ok) logger.info(result.reason);
+  else logger.warn(`Save cleanup failed: ${result.reason} See logs/save-cleanup.log.`);
 }
 
 /**

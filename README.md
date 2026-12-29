@@ -40,7 +40,9 @@ After a start or restart brings the server up, the bot waits out a quiet `START_
 
 If the pre-start SteamCMD check (`UPDATE_ON_START`) actually installed a new server build, the reply and the announcement both say so and remind players to update their own game clients before joining.
 
-An optional `PRE_START_CMD` runs right after that check, while the server is still stopped, for host-side maintenance such as cleaning up the world save. It is best-effort like the update: a failure is logged to `logs/prestart.log` and the server starts anyway.
+With `DEDUPE_CHESTS_ON_START=true`, the bot then cleans up the world save. Some treasure chest spawners (seen on Oil Rigs) stack a new chest on the old one at every reset, and one spot can pile up thousands of them, which bloats the save and makes the server hitch. `palbot-save-cleanup.exe` (in each release; keep it beside the bot's exe) removes the duplicates, keeping one chest per spot. It replaces the save only after verifying the result and backing it up to `world-backups` in the server folder, and logs to `logs/save-cleanup.log`. If anything fails, the server starts on the save as it was. Its source is in [`tools/save-cleanup`](tools/save-cleanup), under the GPL-3.0 rather than MIT because it bundles a GPL save decompressor.
+
+An optional `PRE_START_CMD` runs right after that, while the server is still stopped, for host-side maintenance such as cleaning up the world save. It is best-effort like the update: a failure is logged to `logs/prestart.log` and the server starts anyway.
 
 ### How stopping works
 
@@ -78,7 +80,7 @@ AdminPassword=your_admin_password
 
 Then:
 
-1. **Download** `exos-palworld-bot.exe` from the [Releases](../../releases) page and drop it in a folder.
+1. **Download** `exos-palworld-bot.exe` from the [Releases](../../releases) page and drop it in a folder. If you'll turn on the duplicate-chest cleanup (`DEDUPE_CHESTS_ON_START`), put `palbot-save-cleanup.exe` from the same release in that folder too.
 2. **Create a `.env`** in that **same folder**: copy [`.env.example`](.env.example), rename it to `.env`, and fill in your values (Discord token, server path, REST API login). `.env.example` documents every setting.
 3. **Run it** — double-click the exe. It runs silently in the background with a **system tray icon** (no console window); the bot logs in and registers its commands automatically. Right-click the tray icon to open logs, start/stop/reboot the server, force-kill it, or quit.
 
