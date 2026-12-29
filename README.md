@@ -40,6 +40,8 @@ After a start or restart brings the server up, the bot waits out a quiet `START_
 
 If the pre-start SteamCMD check (`UPDATE_ON_START`) actually installed a new server build, the reply and the announcement both say so and remind players to update their own game clients before joining.
 
+An optional `PRE_START_CMD` runs right after that check, while the server is still stopped, for host-side maintenance such as cleaning up the world save. It is best-effort like the update: a failure is logged to `logs/prestart.log` and the server starts anyway.
+
 ### How stopping works
 
 `/palstop` and `/palbounce` are polite: they refuse while anyone is online, save the world, wait `SAVE_SETTLE_MS` for that save to land on disk, and only then shut the server down. If someone joins during that settle window the stop aborts.

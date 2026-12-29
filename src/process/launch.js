@@ -5,6 +5,7 @@ import { createLogger } from '../utils/logger.js';
 import { isServerProcessRunning } from '../servercontrol.js';
 import { announceServerEvent } from '../monitor.js';
 import { runSteamUpdate } from '../steamupdate.js';
+import { runPreStart } from '../prestart.js';
 import config from '../config/index.js';
 import { startWindowsService } from './service.js';
 import { runSecureDetached } from './hiddenLaunch.js';
@@ -40,6 +41,10 @@ export async function startServer({ onProgress } = {}) {
     // is running, so nothing holds the install files open - the precondition for
     // SteamCMD to replace them. Never blocks the start.
     const { updateWarning, updateApplied } = await maybeRunUpdate(onProgress);
+
+    // Best-effort host-side maintenance (PRE_START_CMD), same guarantees as the
+    // update: the server is confirmed stopped, and a failure never blocks the start.
+    await maybeRunPreStart(onProgress);
 
     const serviceName = config.server.serviceName;
     const startCmd = config.server.startCommand;
@@ -107,4 +112,17 @@ async function maybeRunUpdate(onProgress) {
     updateWarning: '⚠️ Update check failed — starting on the current build. See logs.',
     updateApplied: false
   };
+}
+
+/**
+ * Runs PRE_START_CMD before launch, when configured. Never throws: a failure is
+ * logged and the server starts anyway - the command is expected to leave the
+ * server's files untouched unless it succeeded (see prestart.js).
+ * @param {(message: string) => (void|Promise<void>)} [onProgress] - Coarse progress sink
+ */
+async function maybeRunPreStart(onProgress) {
+  if (!config.preStart.command) return;
+  const result = await runPreStart({ onProgress });
+  if (result.ok) logger.info(result.reason);
+  else logger.warn(`Pre-start command failed: ${result.reason} See logs/prestart.log.`);
 }

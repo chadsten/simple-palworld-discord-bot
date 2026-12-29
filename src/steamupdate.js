@@ -13,12 +13,9 @@
  * conditions), so success is decided by scanning stdout for its completion lines,
  * not by the exit code (see detectSteamUpdateResult).
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { ensureLogDir, logPath, rolloverIfLarge, MAX_LOG_BYTES } from './utils/logfiles.js';
-import { sanitizeErrorMessage } from './utils/security.js';
+import { runLogged } from './utils/runlogged.js';
 import { createLogger } from './utils/logger.js';
-import { killTree } from './servercontrol.js';
 import { reportProgress } from './utils/async.js';
 import config from './config/index.js';
 
@@ -70,22 +67,6 @@ export function detectSteamUpdateResult(output, appId) {
 }
 
 /**
- * Appends a SteamCMD output chunk to the tee log, normalising the bare carriage
- * returns SteamCMD uses for its in-place progress bar into newlines so the log is
- * readable lines instead of one giant \r-overwritten blob. Best-effort: a write
- * failure is swallowed so logging never disrupts the update.
- * @param {import('node:fs').WriteStream|null} stream - Open log stream, or null
- * @param {string} text - Raw output chunk
- */
-function teeToLog(stream, text) {
-  if (!stream) return;
-  try {
-    // Collapse CRLF first, then treat any remaining lone CR as a line break.
-    stream.write(text.replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
-  } catch {}
-}
-
-/**
  * Runs a best-effort SteamCMD update for the configured Palworld app and resolves
  * to a {@link SteamUpdateResult}. Never throws and never hangs: a stall timeout
  * (no output for config.steam.stallTimeoutMs) and a wall-clock cap
@@ -129,114 +110,26 @@ export async function runSteamUpdate({ onProgress } = {}) {
 
   logger.debug(`Starting SteamCMD update (app ${appId})`);
 
-  let steamLogPath = null;
-  try {
-    ensureLogDir();
-    steamLogPath = logPath(STEAMCMD_LOG);
-    rolloverIfLarge(steamLogPath, MAX_LOG_BYTES);
-  } catch {
-    // Log-dir setup is best-effort; if it fails, skip the tee rather than
-    // aborting the update (and therefore the server start).
-    steamLogPath = null;
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let output = '';
-    let stallTimer = null;
-    let wallTimer = null;
-
-    // Tee stream is best-effort; a logging failure must not abort the update.
-    // Only attempt it when log-dir setup above succeeded and gave us a path.
-    let logStream = null;
-    if (steamLogPath) {
-      try {
-        logStream = fs.createWriteStream(steamLogPath, { flags: 'a' });
-        logStream.on('error', () => { logStream = null; });
-        logStream.write(`\n=== SteamCMD update ${new Date().toISOString()} (app ${appId}) ===\n`);
-      } catch {
-        logStream = null;
-      }
-    }
-
-    const cleanup = () => {
-      if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
-      if (wallTimer) { clearTimeout(wallTimer); wallTimer = null; }
-      if (logStream) { try { logStream.end(); } catch {} logStream = null; }
-    };
-
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(result);
-    };
-
-    let child;
-    try {
-      child = spawn(
-        steamcmdPath,
-        ['+force_install_dir', installDir, '+login', 'anonymous', '+app_update', String(appId), '+quit'],
-        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
-      );
-    } catch (error) {
-      finish({ ok: false, updated: false, reason: `SteamCMD failed to start: ${sanitizeErrorMessage(error)}` });
-      return;
-    }
-
-    // Tree-kill and settle as a failure. Firing the kill without awaiting it
-    // guarantees runSteamUpdate settles now rather than hanging on a wedged child.
-    const killAndFail = (reason) => {
-      if (settled) return;
-      logger.warn(`SteamCMD killed: ${reason}`);
-      if (child.pid) void killTree(child.pid);
-      finish({ ok: false, updated: false, reason });
-    };
-
+  const { code, output, failure } = await runLogged({
+    label: 'SteamCMD',
+    executable: steamcmdPath,
+    args: ['+force_install_dir', installDir, '+login', 'anonymous', '+app_update', String(appId), '+quit'],
+    logName: STEAMCMD_LOG,
+    header: `SteamCMD update ${new Date().toISOString()} (app ${appId})`,
     // STALL timer: the real hang detector. SteamCMD emits continuous progress, so
-    // no output for stallTimeoutMs means it wedged. Re-armed on every chunk.
-    const armStall = () => {
-      if (stallTimer) clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => {
-        killAndFail(`no SteamCMD output for ${config.steam.stallTimeoutMs}ms (treated as hung)`);
-      }, config.steam.stallTimeoutMs);
-    };
-
-    // WALL-CLOCK timer: hard cap regardless of output, a backstop for pathological
-    // cases where SteamCMD stays chatty but never finishes.
-    wallTimer = setTimeout(() => {
-      killAndFail(`exceeded the ${config.steam.timeoutMs}ms wall-clock limit`);
-    }, config.steam.timeoutMs);
-
-    armStall();
-
-    const onData = (chunk) => {
-      const text = chunk.toString();
-      output += text;
-      armStall();
-      teeToLog(logStream, text);
-    };
-
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-
-    child.on('error', (error) => {
-      // Spawn/runtime error (e.g. ENOENT); report and let the caller start anyway.
-      finish({ ok: false, updated: false, reason: `SteamCMD error: ${sanitizeErrorMessage(error)}` });
-    });
-
-    child.on('close', (code) => {
-      const detected = detectSteamUpdateResult(output, appId);
-      if (detected.ok) {
-        finish(detected);
-        return;
-      }
-      // Exit code is unreliable, but with no success string it is still the best
-      // hint for the logs, so include it in the failure reason.
-      const reason = code === 0
-        ? 'SteamCMD exited cleanly but printed no success confirmation.'
-        : `SteamCMD exited with code ${code} and no success confirmation.`;
-      finish({ ok: false, updated: false, reason });
-    });
+    // no output for stallTimeoutMs means it wedged. The wall-clock cap is a
+    // backstop for a SteamCMD that stays chatty but never finishes.
+    stallTimeoutMs: config.steam.stallTimeoutMs,
+    timeoutMs: config.steam.timeoutMs
   });
+  if (failure) return { ok: false, updated: false, reason: failure };
+
+  const detected = detectSteamUpdateResult(output, appId);
+  if (detected.ok) return detected;
+  // Exit code is unreliable, but with no success string it is still the best
+  // hint for the logs, so include it in the failure reason.
+  const reason = code === 0
+    ? 'SteamCMD exited cleanly but printed no success confirmation.'
+    : `SteamCMD exited with code ${code} and no success confirmation.`;
+  return { ok: false, updated: false, reason };
 }

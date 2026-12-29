@@ -268,6 +268,22 @@ const config = {
       60000,    // Minimum 1 minute
       3600000   // Maximum 1 hour
     )
+  },
+
+  // Pre-Start Command Configuration
+  // No-op unless command is set. Runs before every server start, after the
+  // SteamCMD update, while the server is confirmed stopped.
+  preStart: {
+    // Command line to run (same quoting rules as START_CMD). Empty disables it.
+    command: validateOptionalString(process.env.PRE_START_CMD),
+
+    // Kill the command if it runs longer than this (default: 10 min).
+    timeoutMs: validatePositiveInteger(
+      'PRE_START_TIMEOUT_MS',
+      process.env.PRE_START_TIMEOUT_MS || '600000',
+      10000,    // Minimum 10 seconds
+      3600000   // Maximum 1 hour
+    )
   }
 };
 
